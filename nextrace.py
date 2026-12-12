@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-NEXTRACE Launcher — Kali Linux & Cross-Platform Tunnel Runner.
+NEXTRACE Launcher — Kali Linux & Cross-Platform Backend API Tunnel Runner.
 
-Starts the NEXTRACE platform (FastAPI backend + built React frontend) on a single
-local port and exposes it via an auto-generated HTTPS tunnel:
+Starts the NEXTRACE FastAPI backend on a local port and optionally exposes it
+via an auto-generated HTTPS tunnel:
   [01] Ngrok
   [02] CloudFlare Tunnel
   [03] Local Only
 
-All camera and geolocation diagnostics strictly require explicit user browser consent.
+All camera and geolocation endpoints strictly enforce explicit user consent.
 """
 
 from __future__ import annotations
@@ -26,13 +26,11 @@ import sys
 import tarfile
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = ROOT_DIR / "backend"
-FRONTEND_DIR = ROOT_DIR / "frontend"
 TOOLS_DIR = ROOT_DIR / ".tools"
 LOG_DIR = BACKEND_DIR / "logs"
 
@@ -68,8 +66,8 @@ def print_banner() -> None:
         "  ╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝╚══════╝\n"
         f"{_RESET}"
         f"  {_BLUE}────────────────────────────────────────────────────────────────────{_RESET}\n"
-        f"  {_WHITE}Consent-Based Security & Permission Diagnostics{_RESET}  {_DIM}|{_RESET}  {_AMBER}v1.0.0{_RESET}\n"
-        f"  {_DIM}[!] Explicit browser consent required. No covert capture allowed.{_RESET}\n"
+        f"  {_WHITE}Consent-Based Security Testing API & CLI{_RESET}  {_DIM}|{_RESET}  {_AMBER}v1.0.0{_RESET}\n"
+        f"  {_DIM}[!] Explicit user consent required. No covert capture allowed.{_RESET}\n"
     )
     print(banner)
 
@@ -109,45 +107,12 @@ def resolve_backend_python() -> str:
     return sys.executable
 
 
-def ensure_frontend_built() -> None:
-    """Build frontend/dist automatically if missing and npm is available."""
-    dist_index = FRONTEND_DIR / "dist" / "index.html"
-    if dist_index.is_file():
-        return
-
-    npm_bin = shutil.which("npm")
-    if not npm_bin:
-        print(
-            f"{_AMBER}[!] frontend/dist not found and npm is missing. "
-            f"Run 'bash install.sh' first for full Web UI.{_RESET}"
-        )
-        return
-
-    print(f"{_CYAN}[+] Building NEXTRACE Web UI (one-time setup) ...{_RESET}")
-    if not (FRONTEND_DIR / "node_modules").is_dir():
-        subprocess.run(
-            [npm_bin, "install"],
-            cwd=str(FRONTEND_DIR),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.STDOUT,
-            check=True,
-        )
-    subprocess.run(
-        [npm_bin, "run", "build"],
-        cwd=str(FRONTEND_DIR),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.STDOUT,
-        check=True,
-    )
-
-
 def build_runtime_env(port: int) -> dict[str, str]:
     """Build runtime environment variables without hardcoded secrets."""
     env = os.environ.copy()
     env.setdefault("DATABASE_URL", "sqlite:///./nextrace_local_dev.db")
     env.setdefault("ENVIRONMENT", "development")
     env.setdefault("DEBUG", "false")
-    env.setdefault("SERVE_FRONTEND_DIST", "true")
     env.setdefault(
         "CORS_ORIGINS",
         f"http://127.0.0.1:{port},http://localhost:{port}",
@@ -335,8 +300,8 @@ def start_ngrok_tunnel(port: int) -> tuple[subprocess.Popen[str], str]:
     raise RuntimeError("Timed out waiting for Ngrok tunnel URL.")
 
 
-def select_provider_and_mode_interactively() -> tuple[str, str, str]:
-    """Display stylized interactive menu matching NEXTRACE CLI design."""
+def select_provider_interactively() -> str:
+    """Display interactive tunnel selection menu."""
     print(
         f"  {_WHITE}───────Choose tunnel server───────{_RESET}\n\n"
         f"  {_AMBER}[01]{_RESET} {_AMBER}Ngrok{_RESET}\n"
@@ -347,92 +312,41 @@ def select_provider_and_mode_interactively() -> tuple[str, str, str]:
         f"  {_CYAN}[+] Choose a Port Forwarding option: [Default is 2]{_RESET} "
     ).strip()
     if raw_provider in {"", "2", "02"}:
-        provider = "cloudflare"
-    elif raw_provider in {"1", "01"}:
-        provider = "ngrok"
-    elif raw_provider in {"3", "03"}:
-        provider = "local"
-    else:
-        provider = "cloudflare"
-
-    print(
-        f"\n  {_WHITE}───────Choose diagnostic mode───────{_RESET}\n\n"
-        f"  {_AMBER}[01]{_RESET} {_AMBER}Combined Consent Check{_RESET}\n"
-        f"  {_AMBER}[02]{_RESET} {_AMBER}Camera Permission Check{_RESET}\n"
-        f"  {_AMBER}[03]{_RESET} {_AMBER}GPS Permission Check{_RESET}\n"
-    )
-    raw_mode = input(
-        f"  {_CYAN}[+] Choose a diagnostic mode: [Default is 1]{_RESET} "
-    ).strip()
-    if raw_mode in {"2", "02"}:
-        mode = "camera"
-    elif raw_mode in {"3", "03"}:
-        mode = "gps"
-    else:
-        mode = "combined"
-
-    label = input(
-        f"\n  {_CYAN}[+] Enter diagnostic session label (optional):{_RESET} "
-    ).strip()
-
-    return provider, mode, label
+        return "cloudflare"
+    if raw_provider in {"1", "01"}:
+        return "ngrok"
+    if raw_provider in {"3", "03"}:
+        return "local"
+    return "cloudflare"
 
 
-def build_direct_link(base_url: str, mode: str, label: str = "") -> str:
-    """Build clean direct URL with safe query parameters."""
+def print_live_links(base_url: str) -> None:
+    """Print generated API URLs clearly."""
     clean = base_url.rstrip("/")
-    params: dict[str, str] = {}
-    if mode != "combined":
-        params["mode"] = mode
-    if label.strip():
-        params["label"] = label.strip()[:60]
-    if not params:
-        return f"{clean}/"
-    return f"{clean}/?{urllib.parse.urlencode(params)}"
-
-
-def print_live_links(base_url: str, mode: str, label: str = "") -> None:
-    """Print generated direct web link and operator links cleanly."""
-    clean = base_url.rstrip("/")
-    direct_link = build_direct_link(clean, mode, label)
     print(
-        f"  {_CYAN}[*]{_RESET} {_WHITE}Direct link:{_RESET} {_BOLD}{_WHITE}{direct_link}{_RESET}\n\n"
-        f"  {_CYAN}[*]{_RESET} {_DIM}Operator Dashboard: {clean}/login{_RESET}\n"
-        f"  {_CYAN}[*]{_RESET} {_DIM}API Docs          : {clean}/docs{_RESET}\n\n"
-        f"  {_CYAN}[*]{_RESET} Waiting for user consent check, {_BOLD}Press Ctrl + C to exit ...{_RESET}\n"
-        f"  {_CYAN}[*]{_RESET} Explicit Browser Consent Mode is {_AMBER}{_BOLD}ACTIVE{_RESET}"
+        f"  {_CYAN}[*]{_RESET} {_WHITE}Direct link:{_RESET} {_BOLD}{_WHITE}{clean}/docs{_RESET}\n"
+        f"  {_CYAN}[*]{_RESET} {_DIM}API Base  : {clean}/api/v1{_RESET}\n"
+        f"  {_CYAN}[*]{_RESET} {_DIM}ReDoc     : {clean}/redoc{_RESET}\n\n"
+        f"  {_CYAN}[*]{_RESET} Backend API running, {_BOLD}Press Ctrl + C to exit ...{_RESET}"
     )
 
 
 def main() -> int:
     _enable_ansi_colors()
-    parser = argparse.ArgumentParser(description="NEXTRACE Kali Linux & Tunnel Launcher")
+    parser = argparse.ArgumentParser(description="NEXTRACE Kali Linux & Backend API Launcher")
     parser.add_argument(
         "--provider",
         choices=["cloudflare", "ngrok", "local"],
         default=None,
         help="Tunnel provider",
     )
-    parser.add_argument(
-        "--mode",
-        choices=["combined", "camera", "gps"],
-        default="combined",
-        help="Consent diagnostic view mode",
-    )
-    parser.add_argument("--label", default="", help="Optional diagnostic session label")
     parser.add_argument("--host", default="127.0.0.1", help="Local bind host")
     parser.add_argument("--port", type=int, default=8000, help="Local bind port")
     args = parser.parse_args()
 
     print_banner()
-
-    if args.provider is None:
-        provider, mode, label = select_provider_and_mode_interactively()
-    else:
-        provider, mode, label = args.provider, args.mode, args.label
-
+    provider = args.provider or select_provider_interactively()
     python_exe = resolve_backend_python()
-    ensure_frontend_built()
     env = build_runtime_env(args.port)
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -443,7 +357,7 @@ def main() -> int:
 
     with open(log_path, "a", encoding="utf-8") as log_file:
         try:
-            print(f"\n  {_CYAN}[+]{_RESET} Starting NEXTRACE server ...")
+            print(f"\n  {_CYAN}[+]{_RESET} Starting NEXTRACE API server ...")
             initialize_database(python_exe, env, log_file)
             server_proc = subprocess.Popen(
                 [
@@ -465,17 +379,17 @@ def main() -> int:
 
             if not wait_for_local_server(args.host, args.port):
                 raise RuntimeError(
-                    f"Local NEXTRACE server failed to start. Check {log_path}"
+                    f"Local NEXTRACE API server failed to start. Check {log_path}"
                 )
 
             if provider == "cloudflare":
                 tunnel_proc, public_url = start_cloudflare_tunnel(args.host, args.port)
-                print_live_links(public_url, mode, label)
+                print_live_links(public_url)
             elif provider == "ngrok":
                 tunnel_proc, public_url = start_ngrok_tunnel(args.port)
-                print_live_links(public_url, mode, label)
+                print_live_links(public_url)
             else:
-                print_live_links(f"http://{args.host}:{args.port}", mode, label)
+                print_live_links(f"http://{args.host}:{args.port}")
 
             while server_proc.poll() is None:
                 if tunnel_proc is not None and tunnel_proc.poll() is not None:

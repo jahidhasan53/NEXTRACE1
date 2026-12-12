@@ -63,9 +63,6 @@ class Settings(BaseSettings):
     DEFAULT_SESSION_DURATION_MINUTES: int = Field(default=60, ge=5, le=1440)
     MAX_SESSION_DURATION_MINUTES: int = Field(default=240, ge=5, le=10080)
 
-    SERVE_FRONTEND_DIST: bool = True
-    FRONTEND_DIST_DIR: str = ""
-
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

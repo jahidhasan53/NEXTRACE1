@@ -1,13 +1,9 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from fastapi import FastAPI, Request, Response, status
+from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from app.api.v1.router import api_router
 from app.core.config import Settings, settings
@@ -62,38 +58,6 @@ _OPENAPI_TAGS = [
 ]
 
 
-class SPAFallbackMiddleware(BaseHTTPMiddleware):
-    """Serve built frontend SPA routes on non-API 404 GET requests without shadowing API routes."""
-
-    def __init__(self, app, *, dist_dir: Path, api_prefix: str) -> None:
-        super().__init__(app)
-        self.dist_dir = dist_dir
-        self.api_prefix = api_prefix.rstrip("/")
-
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
-        response = await call_next(request)
-        if response.status_code != 404 or request.method != "GET":
-            return response
-
-        path = request.url.path
-        if (
-            path == self.api_prefix
-            or path.startswith(f"{self.api_prefix}/")
-            or path in {"/docs", "/redoc", "/openapi.json"}
-        ):
-            return response
-
-        normalized = path.lstrip("/")
-        if normalized:
-            candidate = (self.dist_dir / normalized).resolve()
-            if candidate.is_relative_to(self.dist_dir) and candidate.is_file():
-                return FileResponse(candidate)
-
-        return FileResponse(self.dist_dir / "index.html")
-
-
 def _make_lifespan(cfg: Settings):
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -140,18 +104,6 @@ def _configure_openapi(app: FastAPI) -> None:
     app.openapi = custom_openapi  # type: ignore[method-assign]
 
 
-def _resolve_frontend_dist(cfg: Settings) -> Path | None:
-    if not cfg.SERVE_FRONTEND_DIST:
-        return None
-    if cfg.FRONTEND_DIST_DIR.strip():
-        candidate = Path(cfg.FRONTEND_DIST_DIR.strip()).resolve()
-    else:
-        candidate = (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
-    if (candidate / "index.html").is_file():
-        return candidate
-    return None
-
-
 def create_application(app_settings: Settings | None = None) -> FastAPI:
     """Create and configure the NEXTRACE FastAPI application instance."""
     cfg = app_settings or settings
@@ -195,17 +147,6 @@ def create_application(app_settings: Settings | None = None) -> FastAPI:
     app.state.settings = cfg
     register_exception_handlers(app)
 
-    dist_dir = _resolve_frontend_dist(cfg)
-    if dist_dir is not None:
-        assets_dir = dist_dir / "assets"
-        if assets_dir.is_dir():
-            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
-        app.add_middleware(
-            SPAFallbackMiddleware,
-            dist_dir=dist_dir,
-            api_prefix=cfg.API_V1_PREFIX,
-        )
-
     app.add_middleware(
         RequestSizeLimitMiddleware,
         max_body_bytes=cfg.MAX_REQUEST_BODY_BYTES,
@@ -231,6 +172,17 @@ def create_application(app_settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
 
     app.include_router(api_router, prefix=cfg.API_V1_PREFIX)
+
+    @app.get("/", include_in_schema=False)
+    def api_root() -> dict[str, str]:
+        return {
+            "service": cfg.APP_NAME,
+            "version": cfg.APP_VERSION,
+            "api_v1": cfg.API_V1_PREFIX,
+            "docs": "/docs",
+            "redoc": "/redoc",
+        }
+
     _configure_openapi(app)
     return app
 

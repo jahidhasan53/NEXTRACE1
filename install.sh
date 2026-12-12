@@ -2,12 +2,10 @@
 set -euo pipefail
 
 # NEXTRACE Installer (Kali Linux / Debian / Ubuntu)
-# Installs backend virtualenv, frontend production bundle, and auto-installs
-# cloudflared into local .tools/ when missing.
+# Installs backend Python virtual environment, requirements, and cloudflared binary.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
-FRONTEND_DIR="$ROOT_DIR/frontend"
 TOOLS_DIR="$ROOT_DIR/.tools"
 
 echo "============================================================"
@@ -19,21 +17,10 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v npm >/dev/null 2>&1; then
-  echo "[!] Node.js & npm are required to build the frontend UI."
-  echo "    Install on Kali Linux: sudo apt update && sudo apt install -y nodejs npm"
-  exit 1
-fi
-
 echo "[*] Setting up Python virtual environment in backend/.venv ..."
 python3 -m venv "$BACKEND_DIR/.venv"
 "$BACKEND_DIR/.venv/bin/pip" install --upgrade pip
 "$BACKEND_DIR/.venv/bin/pip" install -r "$BACKEND_DIR/requirements.txt"
-
-echo "[*] Installing frontend dependencies and building SPA bundle ..."
-cd "$FRONTEND_DIR"
-npm install
-npm run build
 
 mkdir -p "$TOOLS_DIR"
 ARCH="$(uname -m)"

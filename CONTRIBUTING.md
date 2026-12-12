@@ -1,12 +1,12 @@
 # Contributing to NEXTRACE
 
-Welcome! **NEXTRACE** is open for community improvements, security enhancements, and feature updates.
+Welcome! **NEXTRACE** is open for community improvements, API enhancements, and security updates.
 
 ## Security & Ethical Boundaries
 
 All contributions must strictly preserve NEXTRACE's consent-based principles:
 
-- **Explicit Browser Consent**: Camera (`MediaDevices`) and GPS (`Geolocation`) features must always require an explicit user click and consent confirmation.
+- **Explicit Consent**: Camera and GPS permission APIs must enforce `consent_given=true` and `user_initiated=true`.
 - **No Covert Collection**: Never add background camera capture, silent location tracking, phishing templates, or credential harvesting.
 - **No Hardcoded Secrets**: Always use environment variables or runtime secret generation.
 
@@ -14,29 +14,16 @@ All contributions must strictly preserve NEXTRACE's consent-based principles:
 
 1. **Fork** this repository on GitHub and clone your fork:
    ```bash
-   git clone https://github.com/<your-username>/NEXTRACE.git
-   cd NEXTRACE
+   git clone https://github.com/jahidhasan53/NEXTRACE1.git
+   cd NEXTRACE1
    ```
 2. **Create a feature branch**:
    ```bash
    git checkout -b feat/your-improvement
    ```
-3. **Install & Test**:
-   - Backend tests:
-     ```bash
-     cd backend
-     python3 -m pytest -v
-     ```
-   - Frontend build check:
-     ```bash
-     cd frontend
-     npm install && npm run build
-     ```
-4. **Commit & Push**:
+3. **Run Backend Tests**:
    ```bash
-   git add .
-   git commit -m "feat: describe your change"
-   git push origin feat/your-improvement
+   cd backend
+   python3 -m pytest -v
    ```
-5. Open a **Pull Request** against `main` describing what changed and test results.
-
+4. **Commit & Push** and open a Pull Request against `main`.
