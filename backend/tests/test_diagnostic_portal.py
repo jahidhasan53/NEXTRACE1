@@ -22,7 +22,7 @@ def test_diagnostic_page_and_coarse_events(monkeypatch) -> None:
         assert page.status_code == 200
         assert "pytest session" in page.text
         assert 'data-mode="camera"' in page.text
-        assert "Coordinates are used only" in page.text
+        assert "GPS coordinates are used only" in page.text
 
         assert client.get("/d/not-the-token").status_code == 404
         accepted = client.post(f"/d/{token}/event", json={"event": "CAMERA_GRANTED"})

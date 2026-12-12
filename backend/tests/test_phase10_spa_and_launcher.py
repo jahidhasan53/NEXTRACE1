@@ -40,7 +40,7 @@ def test_api_root_and_json_404_response() -> None:
         assert api_404.json()["error_code"] == "HTTP_404"
 
 
-def test_kali_launcher_url_extractors_and_runtime_env() -> None:
+def test_kali_launcher_url_extractors_and_runtime_env(monkeypatch) -> None:
     """Verify Cloudflare/Ngrok URL parsing and dynamic non-hardcoded SECRET_KEY generation."""
     launcher = _load_launcher_module()
 
@@ -57,6 +57,7 @@ def test_kali_launcher_url_extractors_and_runtime_env() -> None:
         == "https://a1b2-99-88.ngrok-free.app"
     )
 
+    monkeypatch.delenv("SECRET_KEY", raising=False)
     env1 = launcher.build_runtime_env(8000)
     env2 = launcher.build_runtime_env(8000)
     assert len(env1["SECRET_KEY"]) >= 32
