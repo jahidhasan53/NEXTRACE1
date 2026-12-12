@@ -28,6 +28,8 @@ video{width:100%;max-height:260px;object-fit:cover;background:#050807;border-rad
 <p class="muted">Session: <strong>__SESSION_LABEL__</strong></p>
 <div class="notice">By opening this diagnostic link, the selected permission check starts automatically. Your browser will show its own permission prompt. You may deny access at any time. Camera video is previewed only on this page and is never recorded or uploaded. GPS coordinates are used only by the browser to confirm permission and are never sent to NEXTRACE or stored.</div>
 <p class="muted">Only the permission result (granted, denied, or error) is sent to the local NEXTRACE terminal. No image, video, exact coordinates, or address is collected.</p>
+<button id="start-check" type="button" style="display:block;margin:18px auto 0;padding:13px 22px;border:1px solid #a7ff63;border-radius:12px;background:#a7ff63;color:#071008;font-weight:800;font-size:15px;cursor:pointer">Start Permission Check</button>
+<p class="muted" style="text-align:center">Tap Start to continue. Your browser will ask for permission when required.</p>
 </section>
 <section class="grid">
 <article class="card" id="camera-card"><div class="eyebrow">01 / CAMERA</div><h2>Camera permission</h2><p class="muted">The browser may ask to use your camera. If allowed, a local preview appears below.</p><div class="status" id="camera-status">Waiting for diagnostic…</div><video id="camera-preview" autoplay muted playsinline></video><button class="stop" id="camera-stop" type="button">Stop camera preview</button></article>
@@ -37,61 +39,32 @@ video{width:100%;max-height:260px;object-fit:cover;background:#050807;border-rad
 </main>
 <script>
 (() => {
-  const mode = document.body.dataset.mode;
-  const token = location.pathname.split("/").filter(Boolean).pop();
-  let cameraStream = null;
-  const send = (event) => fetch("/d/" + encodeURIComponent(token) + "/event", {
-    method:"POST", headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({event}), keepalive:true
-  }).catch(() => {});
-  const setStatus = (id, message, kind="") => {
-    const el=document.getElementById(id); el.textContent=message; el.className="status "+kind;
-  };
-  const cameraCard=document.getElementById("camera-card");
-  const gpsCard=document.getElementById("gps-card");
-  if (mode === "camera" || mode === "combined") {
-    setTimeout(async () => {
-      send("CAMERA_REQUESTED");
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setStatus("camera-status","Camera API unavailable. Use HTTPS or localhost.","bad"); send("CAMERA_ERROR"); return;
-      }
-      try {
-        cameraStream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
-        document.getElementById("camera-preview").srcObject=cameraStream;
-        document.getElementById("camera-preview").style.display="block";
-        document.getElementById("camera-stop").style.display="inline-block";
-        setStatus("camera-status","Permission granted — local preview active.","ok"); send("CAMERA_GRANTED");
-      } catch (error) {
-        const denied=error && (error.name==="NotAllowedError" || error.name==="PermissionDeniedError");
-        setStatus("camera-status",denied?"Camera permission denied.":"Camera unavailable: "+(error.name||"unknown error"),"bad");
-        send(denied?"CAMERA_DENIED":"CAMERA_ERROR");
-      }
-    },700);
-  } else { cameraCard.style.display="none"; }
-  document.getElementById("camera-stop").addEventListener("click",() => {
-    if(cameraStream){cameraStream.getTracks().forEach(track=>track.stop());cameraStream=null;}
-    document.getElementById("camera-preview").srcObject=null;
-    document.getElementById("camera-preview").style.display="none";
-    document.getElementById("camera-stop").style.display="none";
-    setStatus("camera-status","Camera stopped by the visitor.","ok"); send("CAMERA_STOPPED");
-  });
-  if (mode === "gps" || mode === "combined") {
-    setTimeout(() => {
-      send("GPS_REQUESTED");
-      if (!navigator.geolocation) { setStatus("gps-status","Geolocation API unavailable.","bad"); send("GPS_ERROR"); return; }
-      navigator.geolocation.getCurrentPosition(
-        () => { setStatus("gps-status","Location permission granted. Coordinates discarded.","ok"); send("GPS_GRANTED"); },
-        error => {
-          const denied=error && error.code===1;
-          setStatus("gps-status",denied?"Location permission denied.":"Location unavailable or timed out.","bad");
-          send(denied?"GPS_DENIED":"GPS_ERROR");
-        },
-        {enableHighAccuracy:false,timeout:12000,maximumAge:0}
-      );
-    }, mode==="combined"?1400:700);
-  } else { gpsCard.style.display="none"; }
-  send("PAGE_OPENED");
-  window.addEventListener("pagehide",() => { if(cameraStream) cameraStream.getTracks().forEach(track=>track.stop()); });
+ const mode=document.body.dataset.mode, token=location.pathname.split("/").filter(Boolean).pop();
+ let stream=null, started=false;
+ const btn=document.getElementById("start-check");
+ const send=event=>fetch("/d/"+encodeURIComponent(token)+"/event",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({event}),keepalive:true}).catch(()=>{});
+ const status=(id,msg,kind="")=>{const e=document.getElementById(id);e.textContent=msg;e.className="status "+kind;};
+ const cam=document.getElementById("camera-card"),gps=document.getElementById("gps-card");
+ if(mode!=="camera"&&mode!=="combined")cam.style.display="none";
+ if(mode!=="gps"&&mode!=="combined")gps.style.display="none";
+ send("PAGE_OPENED");
+ btn.addEventListener("click",async()=>{
+  if(started)return;started=true;btn.disabled=true;btn.textContent="Checking permissions…";send("CHECK_STARTED");
+  if(mode==="camera"||mode==="combined"){
+   send("CAMERA_REQUESTED");
+   if(!navigator.mediaDevices?.getUserMedia){status("camera-status","Camera API unavailable. Open over HTTPS in a modern browser.","bad");send("CAMERA_ERROR");}
+   else try{stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});const v=document.getElementById("camera-preview");v.srcObject=stream;v.style.display="block";document.getElementById("camera-stop").style.display="inline-block";status("camera-status","Permission granted — local preview active.","ok");send("CAMERA_GRANTED");}
+   catch(e){const denied=e?.name==="NotAllowedError"||e?.name==="PermissionDeniedError";status("camera-status",denied?"Camera permission denied.":"Camera unavailable: "+(e?.name||"unknown error"),"bad");send(denied?"CAMERA_DENIED":"CAMERA_ERROR");}
+  }
+  if(mode==="gps"||mode==="combined"){
+   send("GPS_REQUESTED");
+   if(!navigator.geolocation){status("gps-status","Geolocation API unavailable.","bad");send("GPS_ERROR");}
+   else navigator.geolocation.getCurrentPosition(()=>{status("gps-status","Location permission granted. Coordinates discarded.","ok");send("GPS_GRANTED");},e=>{const denied=e?.code===1;status("gps-status",denied?"Location permission denied.":"Location unavailable or timed out.","bad");send(denied?"GPS_DENIED":"GPS_ERROR");},{enableHighAccuracy:false,timeout:12000,maximumAge:0});
+  }
+  btn.textContent="Permission Check Started";
+ });
+ document.getElementById("camera-stop").addEventListener("click",()=>{if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}const v=document.getElementById("camera-preview");v.srcObject=null;v.style.display="none";document.getElementById("camera-stop").style.display="none";status("camera-status","Camera stopped by the visitor.","ok");send("CAMERA_STOPPED");});
+ window.addEventListener("pagehide",()=>{if(stream)stream.getTracks().forEach(t=>t.stop());});
 })();
 </script>
 </body>

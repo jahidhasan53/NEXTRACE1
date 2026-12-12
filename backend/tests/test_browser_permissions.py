@@ -70,6 +70,7 @@ def test_chromium_camera_and_gps_permission_flow(monkeypatch) -> None:
             )
             page = context.new_page()
             page.goto(base + "/d/" + token, wait_until="domcontentloaded")
+            page.locator("#start-check").click()
             page.wait_for_function(
                 "() => document.querySelector('#camera-status').textContent.includes('local preview active')",
                 timeout=15000,
