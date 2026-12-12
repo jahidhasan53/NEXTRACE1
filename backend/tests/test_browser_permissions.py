@@ -49,7 +49,7 @@ def test_chromium_camera_and_gps_permission_flow(monkeypatch) -> None:
             if process.poll() is not None:
                 raise AssertionError("NEXTRACE uvicorn exited before becoming ready")
             try:
-                with urllib.request.urlopen(base + "/health", timeout=0.5):
+                with urllib.request.urlopen(base + "/", timeout=0.5):
                     break
             except Exception:
                 time.sleep(0.25)
@@ -80,6 +80,16 @@ def test_chromium_camera_and_gps_permission_flow(monkeypatch) -> None:
             page.locator("#camera-stop").click()
             assert "stopped by the visitor" in page.locator("#camera-status").inner_text()
 
+            page.wait_for_function(
+                """async () => {
+                    const response = await fetch(location.pathname + '/events');
+                    const data = await response.json();
+                    const names = new Set(data.events.map(event => event.event));
+                    return ['CAMERA_GRANTED', 'GPS_GRANTED', 'CAMERA_STOPPED']
+                        .every(name => names.has(name));
+                }""",
+                timeout=10000,
+            )
             with urllib.request.urlopen(base + "/d/" + token + "/events") as response:
                 payload = __import__("json").load(response)
             names = {event["event"] for event in payload["events"]}
