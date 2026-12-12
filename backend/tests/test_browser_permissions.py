@@ -13,7 +13,9 @@ import time
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import sync_playwright
+
+playwright = pytest.importorskip("playwright.sync_api")
+sync_playwright = playwright.sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 
