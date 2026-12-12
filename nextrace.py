@@ -26,6 +26,7 @@ import sys
 import tarfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -38,18 +39,39 @@ LOG_DIR = BACKEND_DIR / "logs"
 _CLOUDFLARE_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 _NGROK_URL_RE = re.compile(r"https://[a-zA-Z0-9.-]+\.ngrok(?:-free)?\.(?:app|io|dev)")
 
-# ANSI terminal colors
+# ANSI terminal palette
 _GREEN = "\033[92m"
 _CYAN = "\033[96m"
-_YELLOW = "\033[93m"
+_BLUE = "\033[94m"
+_AMBER = "\033[38;5;214m"
 _RED = "\033[91m"
+_DIM = "\033[90m"
+_WHITE = "\033[97m"
 _BOLD = "\033[1m"
 _RESET = "\033[0m"
 
 
 def _enable_ansi_colors() -> None:
     if os.name == "nt":
-        os.system("")  # Enable ANSI VT100 escape sequences on Windows 10/11
+        os.system("")
+
+
+def print_banner() -> None:
+    """Display stylized NEXTRACE ASCII logo and ethical boundary header."""
+    banner = (
+        f"\n{_CYAN}{_BOLD}"
+        "  ███╗   ██╗███████╗██╗  ██╗████████╗██████╗  █████╗  ██████╗███████╗\n"
+        "  ████╗  ██║██╔════╝╚██╗██╔╝╚══██╔══╝██╔══██╗██╔══██╗██╔════╝██╔════╝\n"
+        "  ██╔██╗ ██║█████╗   ╚███╔╝    ██║   ██████╔╝███████║██║     █████╗  \n"
+        "  ██║╚██╗██║██╔══╝   ██╔██╗    ██║   ██╔══██╗██╔══██║██║     ██╔══╝  \n"
+        "  ██║ ╚████║███████╗██╔╝ ██╗   ██║   ██║  ██║██║  ██║╚██████╗███████╗\n"
+        "  ╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝╚══════╝\n"
+        f"{_RESET}"
+        f"  {_BLUE}────────────────────────────────────────────────────────────────────{_RESET}\n"
+        f"  {_WHITE}Consent-Based Security & Permission Diagnostics{_RESET}  {_DIM}|{_RESET}  {_AMBER}v1.0.0{_RESET}\n"
+        f"  {_DIM}[!] Explicit browser consent required. No covert capture allowed.{_RESET}\n"
+    )
+    print(banner)
 
 
 def extract_cloudflare_url(text: str) -> str | None:
@@ -96,12 +118,12 @@ def ensure_frontend_built() -> None:
     npm_bin = shutil.which("npm")
     if not npm_bin:
         print(
-            f"{_YELLOW}[!] frontend/dist not found and npm is missing. "
+            f"{_AMBER}[!] frontend/dist not found and npm is missing. "
             f"Run 'bash install.sh' first for full Web UI.{_RESET}"
         )
         return
 
-    print(f"{_CYAN}[*] Building NEXTRACE Web UI (one-time setup)...{_RESET}")
+    print(f"{_CYAN}[+] Building NEXTRACE Web UI (one-time setup) ...{_RESET}")
     if not (FRONTEND_DIR / "node_modules").is_dir():
         subprocess.run(
             [npm_bin, "install"],
@@ -196,14 +218,13 @@ def ensure_cloudflared_binary() -> str:
         download_url = (
             f"https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}"
         )
-        print(f"{_CYAN}[*] cloudflared not found — downloading {asset} automatically...{_RESET}")
+        print(f"{_CYAN}[*] Downloading {asset} into .tools/ ...{_RESET}")
         urllib.request.urlretrieve(download_url, local_bin)
         local_bin.chmod(local_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        print(f"{_GREEN}[+] cloudflared ready at {local_bin}{_RESET}")
         return str(local_bin)
 
     raise RuntimeError(
-        "cloudflared is not installed on this OS. Install it from "
+        "cloudflared is not installed on this OS. Download from "
         "https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/"
     )
 
@@ -227,13 +248,12 @@ def ensure_ngrok_binary() -> str:
         download_url = (
             f"https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-{arch}.tgz"
         )
-        print(f"{_CYAN}[*] ngrok not found — downloading ngrok ({arch}) automatically...{_RESET}")
+        print(f"{_CYAN}[*] Downloading ngrok ({arch}) into .tools/ ...{_RESET}")
         urllib.request.urlretrieve(download_url, archive_path)
         with tarfile.open(archive_path, "r:gz") as tar:
             tar.extract("ngrok", path=TOOLS_DIR)
         archive_path.unlink(missing_ok=True)
         local_bin.chmod(local_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-        print(f"{_GREEN}[+] ngrok ready at {local_bin}{_RESET}")
         return str(local_bin)
 
     raise RuntimeError(
@@ -244,7 +264,7 @@ def ensure_ngrok_binary() -> str:
 def start_cloudflare_tunnel(host: str, port: int) -> tuple[subprocess.Popen[str], str]:
     """Start a Cloudflare Quick Tunnel and return (process, generated_https_url)."""
     cf_bin = ensure_cloudflared_binary()
-    print(f"{_GREEN}[+] Starting cloudflared tunnel ...{_RESET}")
+    print(f"{_CYAN}[+]{_RESET} Starting cloudflared tunnel ...")
     proc = subprocess.Popen(
         [cf_bin, "tunnel", "--url", f"http://{host}:{port}", "--no-autoupdate"],
         stdout=subprocess.PIPE,
@@ -288,7 +308,7 @@ def _query_ngrok_api_url() -> str | None:
 def start_ngrok_tunnel(port: int) -> tuple[subprocess.Popen[str], str]:
     """Start an Ngrok HTTP tunnel and return (process, generated_https_url)."""
     ngrok_bin = ensure_ngrok_binary()
-    print(f"{_GREEN}[+] Starting ngrok tunnel ...{_RESET}")
+    print(f"{_CYAN}[+]{_RESET} Starting ngrok tunnel ...")
     proc = subprocess.Popen(
         [ngrok_bin, "http", str(port), "--log=stdout"],
         stdout=subprocess.PIPE,
@@ -315,16 +335,16 @@ def start_ngrok_tunnel(port: int) -> tuple[subprocess.Popen[str], str]:
     raise RuntimeError("Timed out waiting for Ngrok tunnel URL.")
 
 
-def select_provider_and_mode_interactively() -> tuple[str, str]:
-    """Display clean interactive terminal menu for tunnel and consent diagnostic mode."""
+def select_provider_and_mode_interactively() -> tuple[str, str, str]:
+    """Display stylized interactive menu matching NEXTRACE CLI design."""
     print(
-        f"\n{_CYAN}{_BOLD}---- Choose tunnel server ----{_RESET}\n"
-        f"{_YELLOW}[01]{_RESET} Ngrok\n"
-        f"{_YELLOW}[02]{_RESET} CloudFlare Tunnel\n"
-        f"{_YELLOW}[03]{_RESET} Local Only\n"
+        f"  {_WHITE}───────Choose tunnel server───────{_RESET}\n\n"
+        f"  {_AMBER}[01]{_RESET} {_AMBER}Ngrok{_RESET}\n"
+        f"  {_AMBER}[02]{_RESET} {_AMBER}CloudFlare Tunnel{_RESET}\n"
+        f"  {_AMBER}[03]{_RESET} {_AMBER}Local Only{_RESET}\n"
     )
     raw_provider = input(
-        f"{_GREEN}[+]{_RESET} Choose a Port Forwarding option: [Default is 2] "
+        f"  {_CYAN}[+] Choose a Port Forwarding option: [Default is 2]{_RESET} "
     ).strip()
     if raw_provider in {"", "2", "02"}:
         provider = "cloudflare"
@@ -333,17 +353,16 @@ def select_provider_and_mode_interactively() -> tuple[str, str]:
     elif raw_provider in {"3", "03"}:
         provider = "local"
     else:
-        print(f"{_YELLOW}[i] Unrecognized option, defaulting to CloudFlare Tunnel.{_RESET}")
         provider = "cloudflare"
 
     print(
-        f"\n{_CYAN}{_BOLD}---- Choose consent diagnostic mode ----{_RESET}\n"
-        f"{_YELLOW}[01]{_RESET} Combined Consent Check (Camera + GPS)\n"
-        f"{_YELLOW}[02]{_RESET} Camera Permission Check\n"
-        f"{_YELLOW}[03]{_RESET} GPS Permission Check\n"
+        f"\n  {_WHITE}───────Choose diagnostic mode───────{_RESET}\n\n"
+        f"  {_AMBER}[01]{_RESET} {_AMBER}Combined Consent Check{_RESET}\n"
+        f"  {_AMBER}[02]{_RESET} {_AMBER}Camera Permission Check{_RESET}\n"
+        f"  {_AMBER}[03]{_RESET} {_AMBER}GPS Permission Check{_RESET}\n"
     )
     raw_mode = input(
-        f"{_GREEN}[+]{_RESET} Choose a diagnostic mode: [Default is 1] "
+        f"  {_CYAN}[+] Choose a diagnostic mode: [Default is 1]{_RESET} "
     ).strip()
     if raw_mode in {"2", "02"}:
         mode = "camera"
@@ -352,18 +371,36 @@ def select_provider_and_mode_interactively() -> tuple[str, str]:
     else:
         mode = "combined"
 
-    return provider, mode
+    label = input(
+        f"\n  {_CYAN}[+] Enter diagnostic session label (optional):{_RESET} "
+    ).strip()
+
+    return provider, mode, label
 
 
-def print_live_links(base_url: str, mode: str) -> None:
+def build_direct_link(base_url: str, mode: str, label: str = "") -> str:
+    """Build clean direct URL with safe query parameters."""
+    clean = base_url.rstrip("/")
+    params: dict[str, str] = {}
+    if mode != "combined":
+        params["mode"] = mode
+    if label.strip():
+        params["label"] = label.strip()[:60]
+    if not params:
+        return f"{clean}/"
+    return f"{clean}/?{urllib.parse.urlencode(params)}"
+
+
+def print_live_links(base_url: str, mode: str, label: str = "") -> None:
     """Print generated direct web link and operator links cleanly."""
     clean = base_url.rstrip("/")
-    mode_suffix = "" if mode == "combined" else f"?mode={mode}"
+    direct_link = build_direct_link(clean, mode, label)
     print(
-        f"\n{_GREEN}[*] Direct link:{_RESET} {_BOLD}{_CYAN}{clean}/{mode_suffix}{_RESET}\n"
-        f"{_GREEN}[*] Operator Dashboard:{_RESET} {clean}/login\n"
-        f"{_GREEN}[*] API Docs:{_RESET} {clean}/docs\n\n"
-        f"{_YELLOW}[*] Waiting for consented user test, Press Ctrl + C to exit ...{_RESET}"
+        f"  {_CYAN}[*]{_RESET} {_WHITE}Direct link:{_RESET} {_BOLD}{_WHITE}{direct_link}{_RESET}\n\n"
+        f"  {_CYAN}[*]{_RESET} {_DIM}Operator Dashboard: {clean}/login{_RESET}\n"
+        f"  {_CYAN}[*]{_RESET} {_DIM}API Docs          : {clean}/docs{_RESET}\n\n"
+        f"  {_CYAN}[*]{_RESET} Waiting for user consent check, {_BOLD}Press Ctrl + C to exit ...{_RESET}\n"
+        f"  {_CYAN}[*]{_RESET} Explicit Browser Consent Mode is {_AMBER}{_BOLD}ACTIVE{_RESET}"
     )
 
 
@@ -382,14 +419,17 @@ def main() -> int:
         default="combined",
         help="Consent diagnostic view mode",
     )
+    parser.add_argument("--label", default="", help="Optional diagnostic session label")
     parser.add_argument("--host", default="127.0.0.1", help="Local bind host")
     parser.add_argument("--port", type=int, default=8000, help="Local bind port")
     args = parser.parse_args()
 
+    print_banner()
+
     if args.provider is None:
-        provider, mode = select_provider_and_mode_interactively()
+        provider, mode, label = select_provider_and_mode_interactively()
     else:
-        provider, mode = args.provider, args.mode
+        provider, mode, label = args.provider, args.mode, args.label
 
     python_exe = resolve_backend_python()
     ensure_frontend_built()
@@ -403,7 +443,7 @@ def main() -> int:
 
     with open(log_path, "a", encoding="utf-8") as log_file:
         try:
-            print(f"{_GREEN}[+] Starting NEXTRACE server ...{_RESET}")
+            print(f"\n  {_CYAN}[+]{_RESET} Starting NEXTRACE server ...")
             initialize_database(python_exe, env, log_file)
             server_proc = subprocess.Popen(
                 [
@@ -430,22 +470,22 @@ def main() -> int:
 
             if provider == "cloudflare":
                 tunnel_proc, public_url = start_cloudflare_tunnel(args.host, args.port)
-                print_live_links(public_url, mode)
+                print_live_links(public_url, mode, label)
             elif provider == "ngrok":
                 tunnel_proc, public_url = start_ngrok_tunnel(args.port)
-                print_live_links(public_url, mode)
+                print_live_links(public_url, mode, label)
             else:
-                print_live_links(f"http://{args.host}:{args.port}", mode)
+                print_live_links(f"http://{args.host}:{args.port}", mode, label)
 
             while server_proc.poll() is None:
                 if tunnel_proc is not None and tunnel_proc.poll() is not None:
-                    print(f"\n{_RED}[!] Tunnel process exited unexpectedly.{_RESET}")
+                    print(f"\n  {_RED}[!] Tunnel process exited unexpectedly.{_RESET}")
                     break
                 time.sleep(0.5)
         except KeyboardInterrupt:
-            print(f"\n{_YELLOW}[*] Shutting down NEXTRACE...{_RESET}")
+            print(f"\n  {_AMBER}[*] Shutting down NEXTRACE...{_RESET}")
         except Exception as exc:
-            print(f"\n{_RED}[ERROR] {exc}{_RESET}")
+            print(f"\n  {_RED}[ERROR] {exc}{_RESET}")
             return 1
         finally:
             for proc in (tunnel_proc, server_proc):

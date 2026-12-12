@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ShieldCheck, UserPlus } from 'lucide-react';
+import { ArrowLeft, UserPlus } from 'lucide-react';
 
+import { NextraceLogo } from '@/components/common/NextraceLogo';
 import { useAuth } from '@/contexts/AuthContext';
 import { APP_ROUTES } from '@/routes';
 
@@ -36,21 +37,22 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#050811] px-4 py-12 text-slate-100">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0B1326] p-8 shadow-2xl">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-blue-500/40 bg-blue-500/10 text-blue-400">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-mono uppercase tracking-[0.25em] text-cyan-400">
-              NEXTRACE
-            </p>
-            <h1 className="text-xl font-semibold text-slate-100">
-              Create Account
-            </h1>
-          </div>
+    <div className="cyber-grid-bg flex min-h-screen items-center justify-center px-4 py-12 text-slate-100">
+      <div className="cyber-card w-full max-w-md rounded-2xl border border-blue-500/25 p-8">
+        <div className="flex items-center justify-between gap-2">
+          <NextraceLogo size="md" subtitle="Create Account" />
+          <Link
+            to={APP_ROUTES.ROOT}
+            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-300"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Diagnostics
+          </Link>
         </div>
+
+        <h1 className="mt-6 text-xl font-semibold text-slate-100">
+          Register Standard Account
+        </h1>
 
         {error && (
           <div className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
@@ -121,7 +123,7 @@ export function RegisterPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-400 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:from-cyan-400 hover:to-blue-400 disabled:opacity-50"
           >
             <UserPlus className="h-4 w-4" />
             {isSubmitting ? 'Creating Account...' : 'Register'}
@@ -138,4 +140,3 @@ export function RegisterPage() {
     </div>
   );
 }
-

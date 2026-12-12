@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Lock, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Lock } from 'lucide-react';
 
+import { NextraceLogo } from '@/components/common/NextraceLogo';
 import { useAuth } from '@/contexts/AuthContext';
 import { APP_ROUTES } from '@/routes';
 
@@ -29,23 +30,23 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#050811] px-4 py-12 text-slate-100">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0B1326] p-8 shadow-2xl">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-cyan-500/40 bg-cyan-500/10 text-cyan-400">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-mono uppercase tracking-[0.25em] text-cyan-400">
-              NEXTRACE
-            </p>
-            <h1 className="text-xl font-semibold text-slate-100">
-              Sign in to Platform
-            </h1>
-          </div>
+    <div className="cyber-grid-bg flex min-h-screen items-center justify-center px-4 py-12 text-slate-100">
+      <div className="cyber-card w-full max-w-md rounded-2xl border border-cyan-500/25 p-8">
+        <div className="flex items-center justify-between gap-2">
+          <NextraceLogo size="md" subtitle="Operator Access" />
+          <Link
+            to={APP_ROUTES.ROOT}
+            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-300"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Diagnostics
+          </Link>
         </div>
 
-        <p className="mt-4 text-xs leading-relaxed text-slate-400">
+        <h1 className="mt-6 text-xl font-semibold text-slate-100">
+          Sign in to Platform
+        </h1>
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
           Access tokens remain strictly in browser memory alongside HttpOnly
           refresh cookies with CSRF verification.
         </p>
@@ -88,7 +89,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:from-cyan-400 hover:to-blue-400 disabled:opacity-50"
           >
             <Lock className="h-4 w-4" />
             {isSubmitting ? 'Authenticating...' : 'Sign In'}
@@ -105,4 +106,3 @@ export function LoginPage() {
     </div>
   );
 }
-
