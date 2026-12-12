@@ -21,14 +21,20 @@ bash install.sh
 bash run.sh
 ```
 
-Interactive tunnel selection:
+Interactive tunnel and diagnostic selection:
 ```text
 ───────Choose tunnel server───────
-
 [01] Ngrok
 [02] CloudFlare Tunnel
 [03] Local Only
+
+───────Choose diagnostic mode───────
+[01] Combined Consent Check (Camera + GPS)
+[02] Camera Permission Check
+[03] GPS Permission Check
 ```
+
+NEXTRACE prints a one-run, unguessable custom link (`/d/<token>`). Opening it displays the branded permission page and starts only the selected browser permission check. Camera preview stays in the browser and is stopped when the visitor presses Stop or leaves the page. GPS coordinates are discarded in the browser; only coarse permission outcomes are shown in the local terminal. The link token becomes invalid when the launcher process exits. Browser permission prompts are controlled by the browser and require HTTPS (Cloudflare/Ngrok) or localhost. `Local Only` is intended for testing on the same machine.
 
 On Kali Linux (`amd64` / `arm64`), if `cloudflared` or `ngrok` is not yet installed, `install.sh` / `nextrace.py` downloads the official binary automatically into `.tools/` and outputs the live HTTPS API documentation URL (`/docs`, `/redoc`, `/api/v1`).
 
