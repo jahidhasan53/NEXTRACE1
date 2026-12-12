@@ -123,16 +123,9 @@ def build_runtime_env(port: int) -> dict[str, str]:
 
 
 def initialize_database(python_exe: str, env: dict[str, str], log_file) -> None:
-    """Run Alembic migrations and idempotent seeding quietly into launcher log."""
-    subprocess.run(
+    """Run migrations and idempotent seeding; surface useful log context on failure."""
+    commands = [
         [python_exe, "-m", "alembic", "upgrade", "head"],
-        cwd=str(BACKEND_DIR),
-        env=env,
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-        check=True,
-    )
-    subprocess.run(
         [
             python_exe,
             "-c",
@@ -142,12 +135,28 @@ def initialize_database(python_exe: str, env: dict[str, str], log_file) -> None:
                 "db = SessionLocal(); init_db(db); db.close()"
             ),
         ],
-        cwd=str(BACKEND_DIR),
-        env=env,
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-        check=True,
-    )
+    ]
+    for command in commands:
+        try:
+            subprocess.run(
+                command,
+                cwd=str(BACKEND_DIR),
+                env=env,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            log_file.flush()
+            try:
+                tail = Path(log_file.name).read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+                details = "\n".join(tail)
+            except OSError:
+                details = "Unable to read launcher log."
+            raise RuntimeError(
+                f"Database initialization failed (exit {exc.returncode}). "
+                f"See {log_file.name} for the full log.\n{details}"
+            ) from exc
 
 
 def wait_for_local_server(host: str, port: int, timeout_seconds: int = 20) -> bool:
@@ -320,14 +329,48 @@ def select_provider_interactively() -> str:
     return "cloudflare"
 
 
-def print_live_links(base_url: str) -> None:
-    """Print generated API URLs clearly."""
+def select_diagnostic_mode_interactively() -> str:
+    """Choose the exact browser permission test exposed by this run."""
+    print(
+        f"  {_WHITE}───────Choose diagnostic mode───────{_RESET}\n\n"
+        f"  {_AMBER}[01]{_RESET} Combined Consent Check (Camera + GPS)\n"
+        f"  {_AMBER}[02]{_RESET} Camera Permission Check\n"
+        f"  {_AMBER}[03]{_RESET} GPS Permission Check\n"
+    )
+    choice = input(f"  {_CYAN}[+] Choose diagnostic mode [Default 1]: {_RESET}").strip()
+    return {"": "combined", "1": "combined", "01": "combined",
+            "2": "camera", "02": "camera", "3": "gps", "03": "gps"}.get(choice, "combined")
+
+
+def poll_diagnostic_events(local_base_url: str, token: str, after: int) -> int:
+    """Print only coarse permission results received from the active browser session."""
+    url = f"{local_base_url.rstrip('/')}/d/{token}/events?after={after}"
+    try:
+        with urllib.request.urlopen(url, timeout=1.5) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        for event in payload.get("events", []):
+            event_id = int(event.get("id", after))
+            print(
+                f"  {_GREEN}[EVENT]{_RESET} {event.get('event', 'UNKNOWN')} "
+                f"{_DIM}{event.get('timestamp', '')}{_RESET}"
+            )
+            after = max(after, event_id)
+        return max(after, int(payload.get("last_id", after)))
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError, OSError, ValueError):
+        return after
+
+
+def print_live_links(base_url: str, diagnostic_url: str) -> None:
+    """Print the visitor-facing diagnostic link and developer API links."""
     clean = base_url.rstrip("/")
     print(
-        f"  {_CYAN}[*]{_RESET} {_WHITE}Direct link:{_RESET} {_BOLD}{_WHITE}{clean}/docs{_RESET}\n"
-        f"  {_CYAN}[*]{_RESET} {_DIM}API Base  : {clean}/api/v1{_RESET}\n"
-        f"  {_CYAN}[*]{_RESET} {_DIM}ReDoc     : {clean}/redoc{_RESET}\n\n"
-        f"  {_CYAN}[*]{_RESET} Backend API running, {_BOLD}Press Ctrl + C to exit ...{_RESET}"
+        f"  {_CYAN}[*]{_RESET} {_WHITE}Custom Diagnostic Link:{_RESET} "
+        f"{_BOLD}{_GREEN}{diagnostic_url}{_RESET}\n"
+        f"  {_CYAN}[*]{_RESET} {_DIM}API Docs : {clean}/docs{_RESET}\n"
+        f"  {_CYAN}[*]{_RESET} {_DIM}API Base : {clean}/api/v1{_RESET}\n"
+        f"  {_CYAN}[*]{_RESET} {_DIM}ReDoc    : {clean}/redoc{_RESET}\n\n"
+        f"  {_CYAN}[*]{_RESET} Waiting for visitor permission results. "
+        f"{_BOLD}Press Ctrl + C to exit ...{_RESET}"
     )
 
 
@@ -342,12 +385,22 @@ def main() -> int:
     )
     parser.add_argument("--host", default="127.0.0.1", help="Local bind host")
     parser.add_argument("--port", type=int, default=8000, help="Local bind port")
+    parser.add_argument("--mode", choices=["combined", "camera", "gps"], default=None)
+    parser.add_argument("--label", default=None, help="Optional diagnostic session label")
     args = parser.parse_args()
 
     print_banner()
     provider = args.provider or select_provider_interactively()
+    mode = args.mode or select_diagnostic_mode_interactively()
+    label = args.label if args.label is not None else input(
+        f"  {_CYAN}[+] Optional session label (press Enter to skip): {_RESET}"
+    ).strip()
+    diagnostic_token = secrets.token_urlsafe(32)
     python_exe = resolve_backend_python()
     env = build_runtime_env(args.port)
+    env["NEXTRACE_DIAGNOSTIC_TOKEN"] = diagnostic_token
+    env["NEXTRACE_DIAGNOSTIC_MODE"] = mode
+    env["NEXTRACE_DIAGNOSTIC_LABEL"] = label or "NEXTRACE session"
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log_path = LOG_DIR / "launcher.log"
@@ -384,14 +437,20 @@ def main() -> int:
 
             if provider == "cloudflare":
                 tunnel_proc, public_url = start_cloudflare_tunnel(args.host, args.port)
-                print_live_links(public_url)
             elif provider == "ngrok":
                 tunnel_proc, public_url = start_ngrok_tunnel(args.port)
-                print_live_links(public_url)
             else:
-                print_live_links(f"http://{args.host}:{args.port}")
+                public_url = f"http://{args.host}:{args.port}"
+
+            diagnostic_url = f"{public_url.rstrip('/')}/d/{diagnostic_token}"
+            print_live_links(public_url, diagnostic_url)
+            poll_base_url = f"http://127.0.0.1:{args.port}"
+            last_event_id = 0
 
             while server_proc.poll() is None:
+                last_event_id = poll_diagnostic_events(
+                    poll_base_url, diagnostic_token, last_event_id
+                )
                 if tunnel_proc is not None and tunnel_proc.poll() is not None:
                     print(f"\n  {_RED}[!] Tunnel process exited unexpectedly.{_RESET}")
                     break

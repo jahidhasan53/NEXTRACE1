@@ -18,8 +18,8 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     with op.batch_alter_table('testing_sessions', schema=None) as batch_op:
-        batch_op.drop_constraint('valid_status', type_='check')
-        batch_op.drop_constraint('ended_after_started', type_='check')
+        batch_op.drop_constraint(op.f('ck_testing_sessions_valid_status'), type_='check')
+        batch_op.drop_constraint(op.f('ck_testing_sessions_ended_after_started'), type_='check')
         batch_op.add_column(
             sa.Column('duration_minutes', sa.Integer(), nullable=False, server_default='60')
         )
@@ -50,24 +50,24 @@ def upgrade() -> None:
 
     with op.batch_alter_table('testing_sessions', schema=None) as batch_op:
         batch_op.create_check_constraint(
-            'valid_status',
+            op.f('ck_testing_sessions_valid_status'),
             "status IN ('CREATED', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'EXPIRED')",
         )
         batch_op.create_check_constraint(
-            'ended_after_started',
+            op.f('ck_testing_sessions_ended_after_started'),
             "ended_at IS NULL OR (started_at IS NOT NULL AND ended_at >= started_at)",
         )
         batch_op.create_check_constraint(
-            'positive_duration_minutes',
+            op.f('ck_testing_sessions_positive_duration_minutes'),
             "duration_minutes >= 1",
         )
 
 
 def downgrade() -> None:
     with op.batch_alter_table('testing_sessions', schema=None) as batch_op:
-        batch_op.drop_constraint('positive_duration_minutes', type_='check')
-        batch_op.drop_constraint('ended_after_started', type_='check')
-        batch_op.drop_constraint('valid_status', type_='check')
+        batch_op.drop_constraint(op.f('ck_testing_sessions_positive_duration_minutes'), type_='check')
+        batch_op.drop_constraint(op.f('ck_testing_sessions_ended_after_started'), type_='check')
+        batch_op.drop_constraint(op.f('ck_testing_sessions_valid_status'), type_='check')
 
     op.execute(
         """
@@ -85,11 +85,11 @@ def downgrade() -> None:
 
     with op.batch_alter_table('testing_sessions', schema=None) as batch_op:
         batch_op.create_check_constraint(
-            'valid_status',
+            op.f('ck_testing_sessions_valid_status'),
             "status IN ('pending', 'active', 'paused', 'completed', 'terminated')",
         )
         batch_op.create_check_constraint(
-            'ended_after_started',
+            op.f('ck_testing_sessions_ended_after_started'),
             "ended_at IS NULL OR ended_at >= started_at",
         )
         batch_op.drop_index(batch_op.f('ix_testing_sessions_expires_at'))
