@@ -18,9 +18,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     with op.batch_alter_table('permission_events', schema=None) as batch_op:
-        batch_op.drop_constraint('valid_permission_type', type_='check')
-        batch_op.drop_constraint('valid_action', type_='check')
-        batch_op.drop_constraint('valid_permission_status', type_='check')
+        batch_op.drop_constraint(op.f('ck_permission_events_valid_permission_type'), type_='check')
+        batch_op.drop_constraint(op.f('ck_permission_events_valid_action'), type_='check')
+        batch_op.drop_constraint(op.f('ck_permission_events_valid_permission_status'), type_='check')
         batch_op.add_column(
             sa.Column(
                 'consent_given',
@@ -37,11 +37,11 @@ def upgrade() -> None:
             ['session_id', 'client_event_id'],
         )
         batch_op.create_check_constraint(
-            'valid_permission_type',
+            op.f('ck_permission_events_valid_permission_type'),
             "permission_type IN ('CAMERA', 'GPS', 'camera', 'location')",
         )
         batch_op.create_check_constraint(
-            'valid_action',
+            op.f('ck_permission_events_valid_action'),
             "action IN ("
             "'REQUESTED', 'GRANTED', 'DENIED', 'DISMISSED', 'UNAVAILABLE', "
             "'TIMEOUT', 'REVOKED', 'STOPPED', 'CLEARED', 'ERROR', "
@@ -49,7 +49,7 @@ def upgrade() -> None:
             ")",
         )
         batch_op.create_check_constraint(
-            'valid_permission_status',
+            op.f('ck_permission_events_valid_permission_status'),
             "permission_status IN ("
             "'PROMPT', 'GRANTED', 'DENIED', 'DISMISSED', 'UNAVAILABLE', "
             "'TIMEOUT', 'REVOKED', 'STOPPED', 'CLEARED', 'ERROR', "
@@ -60,23 +60,23 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     with op.batch_alter_table('permission_events', schema=None) as batch_op:
-        batch_op.drop_constraint('valid_permission_status', type_='check')
-        batch_op.drop_constraint('valid_action', type_='check')
-        batch_op.drop_constraint('valid_permission_type', type_='check')
+        batch_op.drop_constraint(op.f('ck_permission_events_valid_permission_status'), type_='check')
+        batch_op.drop_constraint(op.f('ck_permission_events_valid_action'), type_='check')
+        batch_op.drop_constraint(op.f('ck_permission_events_valid_permission_type'), type_='check')
         batch_op.drop_constraint(
             'uq_permission_events_session_client_event', type_='unique'
         )
         batch_op.drop_column('client_event_id')
         batch_op.drop_column('consent_given')
         batch_op.create_check_constraint(
-            'valid_permission_type',
+            op.f('ck_permission_events_valid_permission_type'),
             "permission_type IN ('camera', 'location')",
         )
         batch_op.create_check_constraint(
-            'valid_action',
+            op.f('ck_permission_events_valid_action'),
             "action IN ('requested', 'granted', 'denied', 'revoked', 'stopped', 'cleared')",
         )
         batch_op.create_check_constraint(
-            'valid_permission_status',
+            op.f('ck_permission_events_valid_permission_status'),
             "permission_status IN ('prompt', 'granted', 'denied', 'stopped', 'cleared', 'error')",
         )

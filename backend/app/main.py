@@ -17,6 +17,7 @@ from app.middleware.security import (
     SecurityHeadersMiddleware,
 )
 from app.schemas.common import ErrorResponse
+from app.web.diagnostic import router as diagnostic_router
 
 logger = get_logger(__name__)
 
@@ -172,6 +173,7 @@ def create_application(app_settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
 
     app.include_router(api_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(diagnostic_router)
 
     @app.get("/", include_in_schema=False)
     def api_root() -> dict[str, str]:
