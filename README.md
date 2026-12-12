@@ -37,11 +37,18 @@ python3 nextrace.py --provider ngrok
 
 Interactive terminal menu:
 ```text
-Select Tunnel Provider:
-  [1] Cloudflare Tunnel (Auto-generated trycloudflare.com link)
-  [2] Ngrok Tunnel      (Auto-generated ngrok HTTPS link)
-  [3] Local Only        (No public tunnel)
+---- Choose tunnel server ----
+[01] Ngrok
+[02] CloudFlare Tunnel
+[03] Local Only
+
+---- Choose consent diagnostic mode ----
+[01] Combined Consent Check (Camera + GPS)
+[02] Camera Permission Check
+[03] GPS Permission Check
 ```
+
+On Kali Linux (`amd64` / `arm64`), if `cloudflared` or `ngrok` is not yet installed, `install.sh` / `nextrace.py` automatically downloads the official binary into `.tools/` and generates a fresh HTTPS link automatically.
 
 Every run automatically generates a fresh HTTPS URL and serves:
 - `/` & `/consent` — **Public Consent-Based Permission Verification Page** (Camera & GPS diagnostics)

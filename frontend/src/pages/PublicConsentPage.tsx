@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Lock, LogIn, ShieldCheck } from 'lucide-react';
 
 import { CameraPermissionPanel } from '@/components/permissions/CameraPermissionPanel';
@@ -10,10 +10,15 @@ import { APP_ROUTES } from '@/routes';
  * Transparent public consent-based permission diagnostics page.
  *
  * Served at `/` and `/consent` when a user visits via local or tunneled HTTPS URL.
- * Never activates camera or geolocation without explicit user consent and click action.
+ * Supports `?mode=combined|camera|gps` from the CLI launcher while always
+ * requiring explicit user consent and manual button click before any sensor access.
  */
 export function PublicConsentPage() {
   const { isAuthenticated } = useAuth();
+  const [searchParams] = useSearchParams();
+  const modeParam = searchParams.get('mode');
+  const showCamera = modeParam !== 'gps';
+  const showLocation = modeParam !== 'camera';
 
   return (
     <div className="min-h-screen bg-[#050811] text-slate-100">
@@ -64,12 +69,19 @@ export function PublicConsentPage() {
           </p>
         </section>
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          <CameraPermissionPanel sessionId={null} isAuthenticated={false} />
-          <LocationPermissionPanel sessionId={null} isAuthenticated={false} />
+        <div
+          className={`grid gap-6 ${
+            showCamera && showLocation ? 'lg:grid-cols-2' : 'max-w-2xl'
+          }`}
+        >
+          {showCamera && (
+            <CameraPermissionPanel sessionId={null} isAuthenticated={false} />
+          )}
+          {showLocation && (
+            <LocationPermissionPanel sessionId={null} isAuthenticated={false} />
+          )}
         </div>
       </main>
     </div>
   );
 }
-

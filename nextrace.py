@@ -3,12 +3,12 @@
 NEXTRACE Launcher — Kali Linux & Cross-Platform Tunnel Runner.
 
 Starts the NEXTRACE platform (FastAPI backend + built React frontend) on a single
-local port and optionally exposes it via an auto-generated HTTPS tunnel:
-  [1] Cloudflare Tunnel (cloudflared)
-  [2] Ngrok Tunnel (ngrok)
-  [3] Local Only
+local port and exposes it via an auto-generated HTTPS tunnel:
+  [01] Ngrok
+  [02] CloudFlare Tunnel
+  [03] Local Only
 
-All camera and geolocation diagnostics strictly enforce explicit user consent.
+All camera and geolocation diagnostics strictly require explicit user browser consent.
 """
 
 from __future__ import annotations
@@ -16,11 +16,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -29,9 +32,24 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = ROOT_DIR / "backend"
 FRONTEND_DIR = ROOT_DIR / "frontend"
+TOOLS_DIR = ROOT_DIR / ".tools"
+LOG_DIR = BACKEND_DIR / "logs"
 
 _CLOUDFLARE_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 _NGROK_URL_RE = re.compile(r"https://[a-zA-Z0-9.-]+\.ngrok(?:-free)?\.(?:app|io|dev)")
+
+# ANSI terminal colors
+_GREEN = "\033[92m"
+_CYAN = "\033[96m"
+_YELLOW = "\033[93m"
+_RED = "\033[91m"
+_BOLD = "\033[1m"
+_RESET = "\033[0m"
+
+
+def _enable_ansi_colors() -> None:
+    if os.name == "nt":
+        os.system("")  # Enable ANSI VT100 escape sequences on Windows 10/11
 
 
 def extract_cloudflare_url(text: str) -> str | None:
@@ -44,6 +62,15 @@ def extract_ngrok_url(text: str) -> str | None:
     """Extract an Ngrok HTTPS URL from stdout or Ngrok API JSON text."""
     match = _NGROK_URL_RE.search(text)
     return match.group(0) if match else None
+
+
+def _linux_arch() -> str | None:
+    machine = platform.machine().lower()
+    if machine in {"x86_64", "amd64"}:
+        return "amd64"
+    if machine in {"aarch64", "arm64"}:
+        return "arm64"
+    return None
 
 
 def resolve_backend_python() -> str:
@@ -69,15 +96,27 @@ def ensure_frontend_built() -> None:
     npm_bin = shutil.which("npm")
     if not npm_bin:
         print(
-            "[!] frontend/dist not found and npm is not installed. "
-            "API docs (/docs) will still be served; run 'bash install.sh' to build the web UI."
+            f"{_YELLOW}[!] frontend/dist not found and npm is missing. "
+            f"Run 'bash install.sh' first for full Web UI.{_RESET}"
         )
         return
 
-    print("[*] Building frontend production bundle (frontend/dist)...")
+    print(f"{_CYAN}[*] Building NEXTRACE Web UI (one-time setup)...{_RESET}")
     if not (FRONTEND_DIR / "node_modules").is_dir():
-        subprocess.run([npm_bin, "install"], cwd=str(FRONTEND_DIR), check=True)
-    subprocess.run([npm_bin, "run", "build"], cwd=str(FRONTEND_DIR), check=True)
+        subprocess.run(
+            [npm_bin, "install"],
+            cwd=str(FRONTEND_DIR),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+    subprocess.run(
+        [npm_bin, "run", "build"],
+        cwd=str(FRONTEND_DIR),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
+        check=True,
+    )
 
 
 def build_runtime_env(port: int) -> dict[str, str]:
@@ -96,13 +135,14 @@ def build_runtime_env(port: int) -> dict[str, str]:
     return env
 
 
-def initialize_database(python_exe: str, env: dict[str, str]) -> None:
-    """Run Alembic migrations and idempotent role/settings seeding."""
-    print("[*] Applying database migrations...")
+def initialize_database(python_exe: str, env: dict[str, str], log_file) -> None:
+    """Run Alembic migrations and idempotent seeding quietly into launcher log."""
     subprocess.run(
         [python_exe, "-m", "alembic", "upgrade", "head"],
         cwd=str(BACKEND_DIR),
         env=env,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
         check=True,
     )
     subprocess.run(
@@ -117,6 +157,8 @@ def initialize_database(python_exe: str, env: dict[str, str]) -> None:
         ],
         cwd=str(BACKEND_DIR),
         env=env,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
         check=True,
     )
 
@@ -131,21 +173,78 @@ def wait_for_local_server(host: str, port: int, timeout_seconds: int = 20) -> bo
                 if resp.status == 200:
                     return True
         except (urllib.error.URLError, TimeoutError, OSError):
-            time.sleep(0.3)
+            time.sleep(0.25)
     return False
+
+
+def ensure_cloudflared_binary() -> str:
+    """Locate cloudflared in PATH/.tools or auto-download on Linux/Kali."""
+    existing = shutil.which("cloudflared")
+    if existing:
+        return existing
+
+    TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+    exe_name = "cloudflared.exe" if os.name == "nt" else "cloudflared"
+    local_bin = TOOLS_DIR / exe_name
+    if local_bin.is_file():
+        return str(local_bin)
+
+    system = platform.system().lower()
+    arch = _linux_arch()
+    if system == "linux" and arch:
+        asset = f"cloudflared-linux-{arch}"
+        download_url = (
+            f"https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}"
+        )
+        print(f"{_CYAN}[*] cloudflared not found — downloading {asset} automatically...{_RESET}")
+        urllib.request.urlretrieve(download_url, local_bin)
+        local_bin.chmod(local_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        print(f"{_GREEN}[+] cloudflared ready at {local_bin}{_RESET}")
+        return str(local_bin)
+
+    raise RuntimeError(
+        "cloudflared is not installed on this OS. Install it from "
+        "https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/"
+    )
+
+
+def ensure_ngrok_binary() -> str:
+    """Locate ngrok in PATH/.tools or auto-download on Linux/Kali."""
+    existing = shutil.which("ngrok")
+    if existing:
+        return existing
+
+    TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+    exe_name = "ngrok.exe" if os.name == "nt" else "ngrok"
+    local_bin = TOOLS_DIR / exe_name
+    if local_bin.is_file():
+        return str(local_bin)
+
+    system = platform.system().lower()
+    arch = _linux_arch()
+    if system == "linux" and arch:
+        archive_path = TOOLS_DIR / f"ngrok-linux-{arch}.tgz"
+        download_url = (
+            f"https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-{arch}.tgz"
+        )
+        print(f"{_CYAN}[*] ngrok not found — downloading ngrok ({arch}) automatically...{_RESET}")
+        urllib.request.urlretrieve(download_url, archive_path)
+        with tarfile.open(archive_path, "r:gz") as tar:
+            tar.extract("ngrok", path=TOOLS_DIR)
+        archive_path.unlink(missing_ok=True)
+        local_bin.chmod(local_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        print(f"{_GREEN}[+] ngrok ready at {local_bin}{_RESET}")
+        return str(local_bin)
+
+    raise RuntimeError(
+        "ngrok is not installed on this OS. Download from https://ngrok.com/download"
+    )
 
 
 def start_cloudflare_tunnel(host: str, port: int) -> tuple[subprocess.Popen[str], str]:
     """Start a Cloudflare Quick Tunnel and return (process, generated_https_url)."""
-    cf_bin = shutil.which("cloudflared")
-    if not cf_bin:
-        raise RuntimeError(
-            "cloudflared is not installed.\n"
-            "Install on Kali Linux:\n"
-            "  curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb -o /tmp/cloudflared.deb && sudo dpkg -i /tmp/cloudflared.deb"
-        )
-
-    print("[*] Starting Cloudflare Quick Tunnel...")
+    cf_bin = ensure_cloudflared_binary()
+    print(f"{_GREEN}[+] Starting cloudflared tunnel ...{_RESET}")
     proc = subprocess.Popen(
         [cf_bin, "tunnel", "--url", f"http://{host}:{port}", "--no-autoupdate"],
         stdout=subprocess.PIPE,
@@ -154,7 +253,7 @@ def start_cloudflare_tunnel(host: str, port: int) -> tuple[subprocess.Popen[str]
         bufsize=1,
     )
 
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 35
     assert proc.stdout is not None
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -188,18 +287,8 @@ def _query_ngrok_api_url() -> str | None:
 
 def start_ngrok_tunnel(port: int) -> tuple[subprocess.Popen[str], str]:
     """Start an Ngrok HTTP tunnel and return (process, generated_https_url)."""
-    ngrok_bin = shutil.which("ngrok")
-    if not ngrok_bin:
-        raise RuntimeError(
-            "ngrok is not installed.\n"
-            "Install on Kali Linux:\n"
-            "  curl -sSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc | sudo tee /etc/apt/trusted.gpg.d/ngrok.asc >/dev/null\n"
-            "  echo 'deb https://ngrok-agent.s3.amazonaws.com buster main' | sudo tee /etc/apt/sources.list.d/ngrok.list\n"
-            "  sudo apt update && sudo apt install -y ngrok\n"
-            "  ngrok config add-authtoken <YOUR_NGROK_TOKEN>"
-        )
-
-    print("[*] Starting Ngrok Tunnel...")
+    ngrok_bin = ensure_ngrok_binary()
+    print(f"{_GREEN}[+] Starting ngrok tunnel ...{_RESET}")
     proc = subprocess.Popen(
         [ngrok_bin, "http", str(port), "--log=stdout"],
         stdout=subprocess.PIPE,
@@ -212,9 +301,11 @@ def start_ngrok_tunnel(port: int) -> tuple[subprocess.Popen[str], str]:
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             out = proc.stdout.read() if proc.stdout else ""
-            raise RuntimeError(
-                f"ngrok exited unexpectedly. Ensure your authtoken is configured ('ngrok config add-authtoken <TOKEN>').\n{out}"
-            )
+            if "authtoken" in out.lower() or "err_ngrok" in out.lower():
+                raise RuntimeError(
+                    f"Ngrok requires your free authtoken once. Run:\n  {ngrok_bin} config add-authtoken <YOUR_TOKEN>"
+                )
+            raise RuntimeError(f"ngrok exited unexpectedly.\n{out}")
         api_url = _query_ngrok_api_url()
         if api_url:
             return proc, api_url
@@ -224,115 +315,149 @@ def start_ngrok_tunnel(port: int) -> tuple[subprocess.Popen[str], str]:
     raise RuntimeError("Timed out waiting for Ngrok tunnel URL.")
 
 
-def select_provider_interactively() -> str:
-    """Display interactive tunnel selection menu."""
+def select_provider_and_mode_interactively() -> tuple[str, str]:
+    """Display clean interactive terminal menu for tunnel and consent diagnostic mode."""
     print(
-        "\n============================================================\n"
-        "  NEXTRACE — Consent-Based Security Testing Platform\n"
-        "  Kali Linux / Cross-Platform Tunnel Launcher\n"
-        "============================================================\n"
-        "[!] Ethical Notice: Explicit user consent is mandatory for all\n"
-        "    camera and geolocation tests. Covert collection is blocked.\n\n"
-        "Select Tunnel Provider:\n"
-        "  [1] Cloudflare Tunnel (Auto-generated trycloudflare.com link)\n"
-        "  [2] Ngrok Tunnel      (Auto-generated ngrok HTTPS link)\n"
-        "  [3] Local Only        (No public tunnel)\n"
+        f"\n{_CYAN}{_BOLD}---- Choose tunnel server ----{_RESET}\n"
+        f"{_YELLOW}[01]{_RESET} Ngrok\n"
+        f"{_YELLOW}[02]{_RESET} CloudFlare Tunnel\n"
+        f"{_YELLOW}[03]{_RESET} Local Only\n"
     )
-    while True:
-        choice = input("Enter option [1/2/3]: ").strip()
-        if choice == "1":
-            return "cloudflare"
-        if choice == "2":
-            return "ngrok"
-        if choice == "3":
-            return "local"
-        print("Invalid selection. Please enter 1, 2, or 3.")
+    raw_provider = input(
+        f"{_GREEN}[+]{_RESET} Choose a Port Forwarding option: [Default is 2] "
+    ).strip()
+    if raw_provider in {"", "2", "02"}:
+        provider = "cloudflare"
+    elif raw_provider in {"1", "01"}:
+        provider = "ngrok"
+    elif raw_provider in {"3", "03"}:
+        provider = "local"
+    else:
+        print(f"{_YELLOW}[i] Unrecognized option, defaulting to CloudFlare Tunnel.{_RESET}")
+        provider = "cloudflare"
 
-
-def print_live_links(base_url: str) -> None:
-    """Print generated web and API URLs clearly to the terminal."""
-    clean = base_url.rstrip("/")
     print(
-        "\n------------------------------------------------------------\n"
-        "[+] NEXTRACE IS LIVE!\n"
-        f"[+] Public Web Page (Consent Test) : {clean}/\n"
-        f"[+] Operator Dashboard / Login     : {clean}/login\n"
-        f"[+] API Swagger Documentation      : {clean}/docs\n"
-        "------------------------------------------------------------\n"
-        "Press Ctrl+C to stop server and tunnel.\n"
+        f"\n{_CYAN}{_BOLD}---- Choose consent diagnostic mode ----{_RESET}\n"
+        f"{_YELLOW}[01]{_RESET} Combined Consent Check (Camera + GPS)\n"
+        f"{_YELLOW}[02]{_RESET} Camera Permission Check\n"
+        f"{_YELLOW}[03]{_RESET} GPS Permission Check\n"
+    )
+    raw_mode = input(
+        f"{_GREEN}[+]{_RESET} Choose a diagnostic mode: [Default is 1] "
+    ).strip()
+    if raw_mode in {"2", "02"}:
+        mode = "camera"
+    elif raw_mode in {"3", "03"}:
+        mode = "gps"
+    else:
+        mode = "combined"
+
+    return provider, mode
+
+
+def print_live_links(base_url: str, mode: str) -> None:
+    """Print generated direct web link and operator links cleanly."""
+    clean = base_url.rstrip("/")
+    mode_suffix = "" if mode == "combined" else f"?mode={mode}"
+    print(
+        f"\n{_GREEN}[*] Direct link:{_RESET} {_BOLD}{_CYAN}{clean}/{mode_suffix}{_RESET}\n"
+        f"{_GREEN}[*] Operator Dashboard:{_RESET} {clean}/login\n"
+        f"{_GREEN}[*] API Docs:{_RESET} {clean}/docs\n\n"
+        f"{_YELLOW}[*] Waiting for consented user test, Press Ctrl + C to exit ...{_RESET}"
     )
 
 
 def main() -> int:
+    _enable_ansi_colors()
     parser = argparse.ArgumentParser(description="NEXTRACE Kali Linux & Tunnel Launcher")
     parser.add_argument(
         "--provider",
         choices=["cloudflare", "ngrok", "local"],
         default=None,
-        help="Tunnel provider (omit for interactive [1] Cloudflare / [2] Ngrok menu)",
+        help="Tunnel provider",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["combined", "camera", "gps"],
+        default="combined",
+        help="Consent diagnostic view mode",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Local bind host")
     parser.add_argument("--port", type=int, default=8000, help="Local bind port")
     args = parser.parse_args()
 
-    provider = args.provider or select_provider_interactively()
+    if args.provider is None:
+        provider, mode = select_provider_and_mode_interactively()
+    else:
+        provider, mode = args.provider, args.mode
+
     python_exe = resolve_backend_python()
     ensure_frontend_built()
     env = build_runtime_env(args.port)
-    initialize_database(python_exe, env)
 
-    print(f"[*] Starting NEXTRACE server on http://{args.host}:{args.port} ...")
-    server_proc = subprocess.Popen(
-        [
-            python_exe,
-            "-m",
-            "uvicorn",
-            "app.main:app",
-            "--host",
-            args.host,
-            "--port",
-            str(args.port),
-        ],
-        cwd=str(BACKEND_DIR),
-        env=env,
-    )
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = LOG_DIR / "launcher.log"
 
+    server_proc: subprocess.Popen[str] | None = None
     tunnel_proc: subprocess.Popen[str] | None = None
-    try:
-        if not wait_for_local_server(args.host, args.port):
-            raise RuntimeError("Local NEXTRACE server failed to become ready in time.")
 
-        if provider == "cloudflare":
-            tunnel_proc, public_url = start_cloudflare_tunnel(args.host, args.port)
-            print_live_links(public_url)
-        elif provider == "ngrok":
-            tunnel_proc, public_url = start_ngrok_tunnel(args.port)
-            print_live_links(public_url)
-        else:
-            print_live_links(f"http://{args.host}:{args.port}")
+    with open(log_path, "a", encoding="utf-8") as log_file:
+        try:
+            print(f"{_GREEN}[+] Starting NEXTRACE server ...{_RESET}")
+            initialize_database(python_exe, env, log_file)
+            server_proc = subprocess.Popen(
+                [
+                    python_exe,
+                    "-m",
+                    "uvicorn",
+                    "app.main:app",
+                    "--host",
+                    args.host,
+                    "--port",
+                    str(args.port),
+                ],
+                cwd=str(BACKEND_DIR),
+                env=env,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
 
-        while server_proc.poll() is None:
-            if tunnel_proc is not None and tunnel_proc.poll() is not None:
-                print("[!] Tunnel process exited unexpectedly.")
-                break
-            time.sleep(0.5)
-    except KeyboardInterrupt:
-        print("\n[*] Shutting down NEXTRACE...")
-    except Exception as exc:
-        print(f"\n[ERROR] {exc}")
-        return 1
-    finally:
-        for proc in (tunnel_proc, server_proc):
-            if proc is not None and proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+            if not wait_for_local_server(args.host, args.port):
+                raise RuntimeError(
+                    f"Local NEXTRACE server failed to start. Check {log_path}"
+                )
+
+            if provider == "cloudflare":
+                tunnel_proc, public_url = start_cloudflare_tunnel(args.host, args.port)
+                print_live_links(public_url, mode)
+            elif provider == "ngrok":
+                tunnel_proc, public_url = start_ngrok_tunnel(args.port)
+                print_live_links(public_url, mode)
+            else:
+                print_live_links(f"http://{args.host}:{args.port}", mode)
+
+            while server_proc.poll() is None:
+                if tunnel_proc is not None and tunnel_proc.poll() is not None:
+                    print(f"\n{_RED}[!] Tunnel process exited unexpectedly.{_RESET}")
+                    break
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            print(f"\n{_YELLOW}[*] Shutting down NEXTRACE...{_RESET}")
+        except Exception as exc:
+            print(f"\n{_RED}[ERROR] {exc}{_RESET}")
+            return 1
+        finally:
+            for proc in (tunnel_proc, server_proc):
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
 
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

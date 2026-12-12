@@ -46,9 +46,10 @@ pnpm-debug.log*
 *.db
 *.dump
 
-# Logs
+# Logs & Local Tunnel Tools
 logs/
 *.log
+.tools/
 
 # IDE & Editors
 .vscode/*
