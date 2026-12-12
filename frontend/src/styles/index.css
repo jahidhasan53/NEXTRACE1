@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --nextrace-bg-primary: #050811;
+  --nextrace-bg-surface: #0b1326;
+  --nextrace-accent-cyan: #06b6d4;
+  --nextrace-accent-blue: #3b82f6;
+}
+
+body {
+  margin: 0;
+  background-color: var(--nextrace-bg-primary);
+  color: #f1f5f9;
+}
+
